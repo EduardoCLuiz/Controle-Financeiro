@@ -313,6 +313,29 @@ table.annual tr.total td{ font-weight:700; color:var(--gold); border-top:1px sol
 }
 .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
 .loading{ padding:60px; text-align:center; color:var(--text-dim); font-family:'IBM Plex Mono'; font-size:13px;}
+
+/* ---------- Print ---------- */
+#print-title{ display:none; }
+@media print{
+  body{ background:#fff; color:#111; }
+  .sidebar, .page-head, .btn, .btn-ghost, #toast, .no-print{ display:none !important; }
+  #app{ display:block !important; grid-template-columns: 1fr; }
+  main{ padding:0; max-width:100%; }
+  #print-title{ display:block; margin-bottom:16px; }
+  #print-title .t{ font-family:'Fraunces', serif; font-size:22px; font-weight:600; color:#111; }
+  #print-title .s{ font-size:12px; color:#555; margin-top:2px; }
+  .card{ background:#fff; border:1px solid #ccc; break-inside:avoid; }
+  .ledger-strip{ border-color:#999; }
+  .ledger-stat{ border-color:#ccc; }
+  .ledger-stat .val{ color:#111 !important; }
+  .section-label{ color:#111; }
+  .section-label::after{ background:#ccc; }
+  .ledger-row, .bar-row{ border-color:#ddd; color:#111; }
+  .amount{ color:#111 !important; }
+  .tag{ background:#eee; border-color:#ccc; color:#333; }
+  .bar-track{ background:#eee; }
+  .bar-fill{ background:#888; }
+}
 </style>
 </head>
 <body>
@@ -822,35 +845,104 @@ function renderRelatorioMensal(){
   const now = new Date();
   if(renderRelatorioMensal._year === undefined) renderRelatorioMensal._year = now.getFullYear();
   if(renderRelatorioMensal._month === undefined) renderRelatorioMensal._month = now.getMonth();
+  if(renderRelatorioMensal._cardFilter === undefined) renderRelatorioMensal._cardFilter = 'todos';
+  if(renderRelatorioMensal._catFilter === undefined) renderRelatorioMensal._catFilter = 'todos';
+  if(renderRelatorioMensal._mode === undefined) renderRelatorioMensal._mode = 'mes'; // 'mes' | 'periodo'
+  if(renderRelatorioMensal._dateFrom === undefined) renderRelatorioMensal._dateFrom = '';
+  if(renderRelatorioMensal._dateTo === undefined) renderRelatorioMensal._dateTo = '';
   const year = renderRelatorioMensal._year;
   const month = renderRelatorioMensal._month;
+  const mode = renderRelatorioMensal._mode;
 
   wrap.appendChild(el(`<div class="page-head">
-    <div><h1 class="page-title">Relatório Mensal</h1><div class="page-sub">Detalhamento da fatura de um mês específico, por categoria, cartão e lançamento.</div></div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <button class="btn btn-ghost btn-sm" id="prev-month">‹</button>
-      <div class="mono" style="min-width:150px;text-align:center;font-size:16px;">${MONTHS[month]} / ${year}</div>
-      <button class="btn btn-ghost btn-sm" id="next-month">›</button>
+    <div><h1 class="page-title">Relatório Mensal</h1><div class="page-sub">Detalhamento dos gastos por período, categoria, cartão e lançamento.</div></div>
+    <div style="display:flex;align-items:center;gap:8px;" class="no-print">
+      ${mode==='mes' ? `
+        <button class="btn btn-ghost btn-sm" id="prev-month">‹</button>
+        <div class="mono" style="min-width:150px;text-align:center;font-size:16px;">${MONTHS[month]} / ${year}</div>
+        <button class="btn btn-ghost btn-sm" id="next-month">›</button>
+      ` : ``}
     </div>
   </div>`));
-  wrap.querySelector('#prev-month').onclick = ()=>{
-    const r = addMonths(year, month, -1);
-    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
-    render();
-  };
-  wrap.querySelector('#next-month').onclick = ()=>{
-    const r = addMonths(year, month, 1);
-    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
-    render();
-  };
+  if(mode==='mes'){
+    wrap.querySelector('#prev-month').onclick = ()=>{
+      const r = addMonths(year, month, -1);
+      renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+      render();
+    };
+    wrap.querySelector('#next-month').onclick = ()=>{
+      const r = addMonths(year, month, 1);
+      renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+      render();
+    };
+  }
 
-  const insts = allInstallments().filter(i=> i.year===year && i.month===month);
+  // Filtros + Imprimir
+  const filterCard = el(`<div class="card no-print">
+    <div class="card-title">Filtros do relatório</div>
+    <div class="card-desc">Escolha o período (por fatura do mês ou por intervalo de datas), cartão e/ou categoria.</div>
+    <div class="form-grid">
+      <div><label>Ver por</label><select id="rf-mode">
+        <option value="mes">Mês da fatura</option>
+        <option value="periodo">Intervalo de datas</option>
+      </select></div>
+      ${mode==='periodo' ? `
+        <div><label>Data inicial</label><input type="date" id="rf-from" value="${renderRelatorioMensal._dateFrom}"></div>
+        <div><label>Data final</label><input type="date" id="rf-to" value="${renderRelatorioMensal._dateTo}"></div>
+      ` : ``}
+      <div><label>Cartão</label><select id="rf-card">
+        <option value="todos">Todos os cartões</option>
+        ${state.cards.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}
+      </select></div>
+      <div><label>Categoria</label><select id="rf-cat">
+        <option value="todos">Todas as categorias</option>
+        ${state.categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}
+      </select></div>
+    </div>
+    <button class="btn" id="rf-print">🖨 Imprimir relatório</button>
+  </div>`);
+  filterCard.querySelector('#rf-mode').value = mode;
+  filterCard.querySelector('#rf-card').value = renderRelatorioMensal._cardFilter;
+  filterCard.querySelector('#rf-cat').value = renderRelatorioMensal._catFilter;
+  filterCard.querySelector('#rf-mode').onchange = (e)=>{ renderRelatorioMensal._mode = e.target.value; render(); };
+  filterCard.querySelector('#rf-card').onchange = (e)=>{ renderRelatorioMensal._cardFilter = e.target.value; render(); };
+  filterCard.querySelector('#rf-cat').onchange = (e)=>{ renderRelatorioMensal._catFilter = e.target.value; render(); };
+  if(mode==='periodo'){
+    filterCard.querySelector('#rf-from').onchange = (e)=>{ renderRelatorioMensal._dateFrom = e.target.value; render(); };
+    filterCard.querySelector('#rf-to').onchange = (e)=>{ renderRelatorioMensal._dateTo = e.target.value; render(); };
+  }
+  filterCard.querySelector('#rf-print').onclick = ()=> window.print();
+  wrap.appendChild(filterCard);
+
+  const cardFilter = renderRelatorioMensal._cardFilter;
+  const catFilter = renderRelatorioMensal._catFilter;
+  let insts;
+  let periodLabel;
+  if(mode==='mes'){
+    insts = allInstallments().filter(i=> i.year===year && i.month===month);
+    periodLabel = `${MONTHS[month]} de ${year}`;
+  } else {
+    const from = renderRelatorioMensal._dateFrom;
+    const to = renderRelatorioMensal._dateTo;
+    insts = allInstallments().filter(i=> (!from || i.date >= from) && (!to || i.date <= to));
+    periodLabel = (from||to) ? `${from ? fmtDate(from) : '...'} até ${to ? fmtDate(to) : '...'}` : 'todo o período (defina as datas acima)';
+  }
+  if(cardFilter !== 'todos') insts = insts.filter(i=> i.cardId === cardFilter);
+  if(catFilter !== 'todos') insts = insts.filter(i=> i.categoryId === catFilter);
+
+  // Print header (only visible when printing)
+  const cardLabel = cardFilter === 'todos' ? 'Todos os cartões' : (getCard(cardFilter)?.name || '—');
+  const catLabel = catFilter === 'todos' ? 'Todas as categorias' : (getCategory(catFilter)?.name || '—');
+  wrap.appendChild(el(`<div id="print-title">
+    <div class="t">Razão — Relatório de ${periodLabel}</div>
+    <div class="s">Cartão: ${cardLabel} · Categoria: ${catLabel}</div>
+  </div>`));
 
   if(insts.length===0){
     wrap.appendChild(el(`<div class="card"><div class="empty-state">
       <div class="glyph">§</div>
-      <div style="font-family:'Fraunces';font-size:16px;">Nenhuma fatura neste mês</div>
-      <p>Não há lançamentos (nem parcelas) caindo na fatura de ${MONTHS[month]} de ${year}.</p>
+      <div style="font-family:'Fraunces';font-size:16px;">Nenhum resultado</div>
+      <p>Não há lançamentos com esses filtros em ${periodLabel}.</p>
     </div></div>`));
     return wrap;
   }
@@ -862,40 +954,44 @@ function renderRelatorioMensal(){
   insts.forEach(i=>{ porCategoria[i.categoryId] = (porCategoria[i.categoryId]||0) + i.value; });
 
   wrap.appendChild(el(`<div class="ledger-strip">
-    <div class="ledger-stat"><span class="lbl">Total da fatura do mês</span><span class="val gold">${fmtBRL(totalMes)}</span></div>
+    <div class="ledger-stat"><span class="lbl">Total do período</span><span class="val gold">${fmtBRL(totalMes)}</span></div>
     <div class="ledger-stat"><span class="lbl">Lançamentos</span><span class="val">${insts.length}</span></div>
-    <div class="ledger-stat"><span class="lbl">Cartões usados</span><span class="val">${Object.keys(porCartao).length}</span></div>
+    <div class="ledger-stat"><span class="lbl">Cartões envolvidos</span><span class="val">${Object.keys(porCartao).length}</span></div>
   </div>`));
 
-  wrap.appendChild(el(`<div class="section-label">Total por categoria</div>`));
-  const catCard = el(`<div class="card"></div>`);
-  const catEntries = Object.entries(porCategoria).sort((a,b)=>b[1]-a[1]);
-  const maxCat = Math.max(...catEntries.map(e=>e[1]), 1);
-  catEntries.forEach(([catId, total])=>{
-    const cat = getCategory(catId);
-    catCard.appendChild(el(`<div class="bar-row">
-      <div>${cat ? cat.name : '—'}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCat*100).toFixed(1)}%"></div></div>
-      <div class="amount">${fmtBRL(total)}</div>
-    </div>`));
-  });
-  wrap.appendChild(catCard);
+  if(catFilter === 'todos'){
+    wrap.appendChild(el(`<div class="section-label">Total por categoria</div>`));
+    const catCard = el(`<div class="card"></div>`);
+    const catEntries = Object.entries(porCategoria).sort((a,b)=>b[1]-a[1]);
+    const maxCat = Math.max(...catEntries.map(e=>e[1]), 1);
+    catEntries.forEach(([catId, total])=>{
+      const cat = getCategory(catId);
+      catCard.appendChild(el(`<div class="bar-row">
+        <div>${cat ? cat.name : '—'}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCat*100).toFixed(1)}%"></div></div>
+        <div class="amount">${fmtBRL(total)}</div>
+      </div>`));
+    });
+    wrap.appendChild(catCard);
+  }
 
-  wrap.appendChild(el(`<div class="section-label">Total por cartão</div>`));
-  const cardCard = el(`<div class="card"></div>`);
-  const cardEntries = Object.entries(porCartao).sort((a,b)=>b[1]-a[1]);
-  const maxCardV = Math.max(...cardEntries.map(e=>e[1]), 1);
-  cardEntries.forEach(([cardId, total])=>{
-    const c = getCard(cardId);
-    cardCard.appendChild(el(`<div class="bar-row">
-      <div>${c ? c.name : '—'}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCardV*100).toFixed(1)}%"></div></div>
-      <div class="amount">${fmtBRL(total)}</div>
-    </div>`));
-  });
-  wrap.appendChild(cardCard);
+  if(cardFilter === 'todos'){
+    wrap.appendChild(el(`<div class="section-label">Total por cartão</div>`));
+    const cardCard = el(`<div class="card"></div>`);
+    const cardEntries = Object.entries(porCartao).sort((a,b)=>b[1]-a[1]);
+    const maxCardV = Math.max(...cardEntries.map(e=>e[1]), 1);
+    cardEntries.forEach(([cardId, total])=>{
+      const c = getCard(cardId);
+      cardCard.appendChild(el(`<div class="bar-row">
+        <div>${c ? c.name : '—'}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCardV*100).toFixed(1)}%"></div></div>
+        <div class="amount">${fmtBRL(total)}</div>
+      </div>`));
+    });
+    wrap.appendChild(cardCard);
+  }
 
-  wrap.appendChild(el(`<div class="section-label">Lançamentos do mês (${insts.length})</div>`));
+  wrap.appendChild(el(`<div class="section-label">Lançamentos (${insts.length})</div>`));
   const listCard = el(`<div class="card"></div>`);
   listCard.appendChild(el(`<div class="ledger-row head">
     <div>Compra</div><div>Descrição</div><div>Cartão</div><div>Categoria</div><div style="text-align:right">Valor</div><div></div>
