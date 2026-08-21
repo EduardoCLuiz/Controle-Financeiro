@@ -346,6 +346,7 @@ table.annual tr.total td{ font-weight:700; color:var(--gold); border-top:1px sol
       <div class="nav-item" data-view="cartoes"><span class="num">03</span>Cartões</div>
       <div class="nav-item" data-view="categorias"><span class="num">04</span>Categorias</div>
       <div class="nav-item" data-view="anual"><span class="num">05</span>Visão Anual</div>
+      <div class="nav-item" data-view="relatorio"><span class="num">06</span>Relatório Mensal</div>
     </div>
     <div class="sync-badge" id="sync-badge"><span class="dot"></span><span id="sync-text">Sincronizado</span></div>
     <div class="sidebar-foot">
@@ -520,7 +521,7 @@ function render(){
   document.querySelectorAll('.nav-item').forEach(n=> n.classList.toggle('active', n.dataset.view===currentView));
   const main = document.getElementById('main');
   main.innerHTML = '';
-  const renderers = { resumo: renderResumo, lancamentos: renderLancamentos, cartoes: renderCartoes, categorias: renderCategorias, anual: renderAnual };
+  const renderers = { resumo: renderResumo, lancamentos: renderLancamentos, cartoes: renderCartoes, categorias: renderCategorias, anual: renderAnual, relatorio: renderRelatorioMensal };
   main.appendChild(renderers[currentView]());
 }
 
@@ -812,6 +813,107 @@ function renderAnual(){
   const grandTotal = yearTotals.reduce((a,b)=>a+b,0);
   tbody.appendChild(el(`<tr class="total"><td>Total geral</td>${yearTotals.map(v=>`<td>${v? fmtBRL(v):'—'}</td>`).join('')}<td>${fmtBRL(grandTotal)}</td></tr>`));
   wrap.appendChild(tableWrap);
+  return wrap;
+}
+
+// ----- RELATÓRIO MENSAL -----
+function renderRelatorioMensal(){
+  const wrap = el(`<div></div>`);
+  const now = new Date();
+  if(renderRelatorioMensal._year === undefined) renderRelatorioMensal._year = now.getFullYear();
+  if(renderRelatorioMensal._month === undefined) renderRelatorioMensal._month = now.getMonth();
+  const year = renderRelatorioMensal._year;
+  const month = renderRelatorioMensal._month;
+
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Relatório Mensal</h1><div class="page-sub">Detalhamento da fatura de um mês específico, por categoria, cartão e lançamento.</div></div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button class="btn btn-ghost btn-sm" id="prev-month">‹</button>
+      <div class="mono" style="min-width:150px;text-align:center;font-size:16px;">${MONTHS[month]} / ${year}</div>
+      <button class="btn btn-ghost btn-sm" id="next-month">›</button>
+    </div>
+  </div>`));
+  wrap.querySelector('#prev-month').onclick = ()=>{
+    const r = addMonths(year, month, -1);
+    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+    render();
+  };
+  wrap.querySelector('#next-month').onclick = ()=>{
+    const r = addMonths(year, month, 1);
+    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+    render();
+  };
+
+  const insts = allInstallments().filter(i=> i.year===year && i.month===month);
+
+  if(insts.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state">
+      <div class="glyph">§</div>
+      <div style="font-family:'Fraunces';font-size:16px;">Nenhuma fatura neste mês</div>
+      <p>Não há lançamentos (nem parcelas) caindo na fatura de ${MONTHS[month]} de ${year}.</p>
+    </div></div>`));
+    return wrap;
+  }
+
+  const totalMes = insts.reduce((s,i)=>s+i.value,0);
+  const porCartao = {};
+  insts.forEach(i=>{ porCartao[i.cardId] = (porCartao[i.cardId]||0) + i.value; });
+  const porCategoria = {};
+  insts.forEach(i=>{ porCategoria[i.categoryId] = (porCategoria[i.categoryId]||0) + i.value; });
+
+  wrap.appendChild(el(`<div class="ledger-strip">
+    <div class="ledger-stat"><span class="lbl">Total da fatura do mês</span><span class="val gold">${fmtBRL(totalMes)}</span></div>
+    <div class="ledger-stat"><span class="lbl">Lançamentos</span><span class="val">${insts.length}</span></div>
+    <div class="ledger-stat"><span class="lbl">Cartões usados</span><span class="val">${Object.keys(porCartao).length}</span></div>
+  </div>`));
+
+  wrap.appendChild(el(`<div class="section-label">Total por categoria</div>`));
+  const catCard = el(`<div class="card"></div>`);
+  const catEntries = Object.entries(porCategoria).sort((a,b)=>b[1]-a[1]);
+  const maxCat = Math.max(...catEntries.map(e=>e[1]), 1);
+  catEntries.forEach(([catId, total])=>{
+    const cat = getCategory(catId);
+    catCard.appendChild(el(`<div class="bar-row">
+      <div>${cat ? cat.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCat*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(catCard);
+
+  wrap.appendChild(el(`<div class="section-label">Total por cartão</div>`));
+  const cardCard = el(`<div class="card"></div>`);
+  const cardEntries = Object.entries(porCartao).sort((a,b)=>b[1]-a[1]);
+  const maxCardV = Math.max(...cardEntries.map(e=>e[1]), 1);
+  cardEntries.forEach(([cardId, total])=>{
+    const c = getCard(cardId);
+    cardCard.appendChild(el(`<div class="bar-row">
+      <div>${c ? c.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCardV*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(cardCard);
+
+  wrap.appendChild(el(`<div class="section-label">Lançamentos do mês (${insts.length})</div>`));
+  const listCard = el(`<div class="card"></div>`);
+  listCard.appendChild(el(`<div class="ledger-row head">
+    <div>Compra</div><div>Descrição</div><div>Cartão</div><div>Categoria</div><div style="text-align:right">Valor</div><div></div>
+  </div>`));
+  const sortedInsts = [...insts].sort((a,b)=> a.date.localeCompare(b.date));
+  sortedInsts.forEach(i=>{
+    const card = getCard(i.cardId); const cat = getCategory(i.categoryId);
+    listCard.appendChild(el(`<div class="ledger-row">
+      <div class="mono" data-label="Compra">${fmtDate(i.date)}</div>
+      <div data-label="Descrição">${i.desc}${i.of>1 ? ` <span class="tag">${i.seq}/${i.of}</span>` : ''}</div>
+      <div data-label="Cartão"><span class="tag">${card?card.name:'—'}</span></div>
+      <div data-label="Categoria"><span class="tag">${cat?cat.name:'—'}</span></div>
+      <div class="amount" data-label="Valor">${fmtBRL(i.value)}</div>
+      <div></div>
+    </div>`));
+  });
+  wrap.appendChild(listCard);
+
   return wrap;
 }
 
