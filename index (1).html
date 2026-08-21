@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Razão — Controle de Gastos</title>
+<link rel="icon" href="data:,">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root{
+  --bg:#0F211B;
+  --surface:#16302A;
+  --surface-2:#1D3D33;
+  --line: rgba(241,237,227,0.14);
+  --line-strong: rgba(241,237,227,0.28);
+  --text:#F1EDE3;
+  --text-dim:#9FB8AC;
+  --gold:#C9A44C;
+  --gold-soft: rgba(201,164,76,0.18);
+  --coral:#E4572E;
+  --coral-soft: rgba(228,87,46,0.16);
+  --sage:#6FA287;
+  --sage-soft: rgba(111,162,135,0.16);
+  --radius: 10px;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'IBM Plex Sans', sans-serif;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:'IBM Plex Mono', monospace;}
+.display{font-family:'Fraunces', serif;}
+
+/* ---------- Auth gate ---------- */
+#auth-screen{
+  min-height:100vh; display:flex; align-items:center; justify-content:center;
+  flex-direction:column; text-align:center; padding:24px;
+  background: radial-gradient(circle at 30% 20%, #163229 0%, #0F211B 60%);
+}
+#auth-screen .mark{
+  font-family:'Fraunces'; font-weight:600; font-size:44px; color:var(--gold); margin-bottom:6px;
+}
+#auth-screen .tag{ color:var(--text-dim); font-size:13px; letter-spacing:1.5px; text-transform:uppercase; margin-bottom:36px; font-family:'IBM Plex Mono'; }
+.google-btn{
+  display:flex; align-items:center; gap:10px;
+  background:#fff; color:#1F1F1F; border:none;
+  padding: 12px 22px; border-radius: 8px; font-weight:600; font-size:14.5px;
+  cursor:pointer; font-family:'IBM Plex Sans';
+  box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+  transition: transform .12s ease;
+}
+.google-btn:hover{ transform: translateY(-1px); }
+.google-btn svg{ width:18px; height:18px; }
+#auth-status{ margin-top:18px; color:var(--text-dim); font-size:12.5px; min-height:18px; }
+#auth-screen .note{ margin-top:40px; color:var(--text-dim); font-size:12px; max-width:360px; line-height:1.7; }
+
+/* App shell */
+#app{
+  display:none;
+  grid-template-columns: 240px 1fr;
+  min-height:100vh;
+}
+#app.show{ display:grid; }
+@media (max-width: 860px){
+  #app{ grid-template-columns: 1fr; }
+  .sidebar{ position:relative; width:100%; }
+}
+
+.sidebar{
+  background: linear-gradient(180deg, #0D1D17 0%, #0F211B 100%);
+  border-right:1px solid var(--line);
+  padding: 28px 0 20px;
+  display:flex; flex-direction:column;
+}
+.brand{
+  padding: 0 22px 18px;
+  border-bottom:1px solid var(--line);
+  margin-bottom: 10px;
+}
+.brand-mark{
+  font-family:'Fraunces', serif;
+  font-weight:600;
+  font-size: 26px;
+  letter-spacing: 0.3px;
+  color: var(--gold);
+  display:flex; align-items:baseline; gap:8px;
+}
+.brand-mark span{ color: var(--text); font-size: 12px; font-family:'IBM Plex Mono'; text-transform:uppercase; letter-spacing:1.5px; opacity:0.6;}
+.user-chip{
+  display:flex; align-items:center; gap:9px;
+  padding: 12px 22px; border-bottom:1px solid var(--line);
+  font-size:12.5px;
+}
+.user-chip img{ width:28px; height:28px; border-radius:50%; border:1px solid var(--line-strong); }
+.user-chip .who{ overflow:hidden; }
+.user-chip .name{ color:var(--text); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px; }
+.user-chip .email{ color:var(--text-dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px; }
+.nav{
+  display:flex; flex-direction:column;
+  margin-top: 6px;
+}
+.nav-item{
+  display:flex; align-items:center; gap:12px;
+  padding: 13px 22px;
+  color: var(--text-dim);
+  cursor:pointer;
+  font-size: 14.5px;
+  border-left: 2px solid transparent;
+  transition: all .15s ease;
+}
+.nav-item .num{
+  font-family:'IBM Plex Mono'; font-size:11px; opacity:0.55; width:16px;
+}
+.nav-item:hover{ color: var(--text); background: rgba(255,255,255,0.02); }
+.nav-item.active{
+  color: var(--gold);
+  border-left-color: var(--gold);
+  background: var(--gold-soft);
+}
+.sync-badge{
+  display:flex; align-items:center; gap:7px;
+  font-size:11px; color:var(--sage); padding: 10px 22px 0;
+}
+.sync-badge .dot{ width:7px; height:7px; border-radius:50%; background:var(--sage); }
+.sync-badge.syncing .dot{ background: var(--gold); animation: pulse 1s infinite; }
+@keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+.sidebar-foot{
+  margin-top:auto;
+  padding: 16px 22px 0;
+  font-size:11.5px;
+  color: var(--text-dim);
+  border-top:1px solid var(--line);
+  line-height:1.6;
+}
+.logout-btn{
+  background:none; border:1px solid var(--line-strong); color:var(--text-dim);
+  padding:8px 12px; border-radius:8px; font-size:12px; cursor:pointer; width:100%; margin-top:10px;
+}
+.logout-btn:hover{ color:var(--coral); border-color:var(--coral); }
+
+main{
+  padding: 32px 40px 60px;
+  max-width: 1180px;
+}
+@media (max-width: 640px){
+  main{ padding: 22px 16px 50px; }
+}
+
+.page-head{
+  display:flex; justify-content:space-between; align-items:flex-end;
+  margin-bottom: 26px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line-strong);
+  flex-wrap:wrap; gap:14px;
+}
+.page-title{
+  font-family:'Fraunces', serif;
+  font-weight:600;
+  font-size: 30px;
+  margin:0;
+}
+.page-sub{ color:var(--text-dim); font-size:13.5px; margin-top:4px; }
+
+.btn{
+  background: var(--gold);
+  color: #17190F;
+  border:none;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  font-weight:600;
+  font-size: 13.5px;
+  cursor:pointer;
+  font-family:'IBM Plex Sans';
+  transition: filter .15s ease, transform .1s ease;
+}
+.btn:hover{ filter:brightness(1.08); }
+.btn:active{ transform: scale(0.98); }
+.btn-ghost{
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+.btn-ghost:hover{ border-color: var(--gold); color: var(--gold); }
+.btn-sm{ padding: 6px 12px; font-size:12px; }
+
+.ledger-strip{
+  display:flex; flex-wrap:wrap;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  margin-bottom: 30px;
+}
+.ledger-stat{
+  flex:1; min-width:150px;
+  padding: 18px 22px;
+  border-right: 1px solid var(--line);
+}
+.ledger-stat:last-child{ border-right:none; }
+.ledger-stat .lbl{
+  font-size:11px; text-transform:uppercase; letter-spacing:1.2px;
+  color:var(--text-dim); margin-bottom:8px; display:block;
+}
+.ledger-stat .val{
+  font-family:'IBM Plex Mono'; font-size:24px; font-weight:600;
+}
+.val.coral{ color:var(--coral); }
+.val.gold{ color:var(--gold); }
+.val.sage{ color:var(--sage); }
+
+.card{
+  background: var(--surface);
+  border:1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px 24px;
+  margin-bottom: 20px;
+}
+.card-title{
+  font-family:'Fraunces', serif; font-size:18px; font-weight:600;
+  margin:0 0 4px;
+}
+.card-desc{ color:var(--text-dim); font-size:12.5px; margin-bottom:16px; }
+
+.ledger-row{
+  display:grid;
+  grid-template-columns: 90px 1fr 110px 130px 100px 40px;
+  gap:10px;
+  align-items:center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.ledger-row.head{
+  color:var(--text-dim); font-size:11px; text-transform:uppercase; letter-spacing:0.8px;
+  border-bottom:1px solid var(--line-strong);
+  padding-bottom:10px;
+}
+.ledger-row:last-child{ border-bottom:none; }
+@media (max-width:760px){
+  .ledger-row{ grid-template-columns: 1fr; gap:4px; padding:14px 0; }
+  .ledger-row.head{ display:none; }
+  .ledger-row > div::before{ content: attr(data-label) ": "; color:var(--text-dim); font-size:11px; }
+}
+.tag{
+  display:inline-block; padding:2px 9px; border-radius:20px;
+  font-size:11px; background: var(--surface-2); border:1px solid var(--line);
+  color: var(--text-dim);
+}
+.amount{ font-family:'IBM Plex Mono'; font-weight:600; text-align:right; }
+.icon-btn{
+  background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:15px;
+  padding:4px; border-radius:6px;
+}
+.icon-btn:hover{ color:var(--coral); background: var(--coral-soft); }
+
+.form-grid{
+  display:grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+label{
+  display:block; font-size:11.5px; text-transform:uppercase; letter-spacing:0.7px;
+  color:var(--text-dim); margin-bottom:6px;
+}
+input, select{
+  width:100%;
+  background: var(--surface-2);
+  border:1px solid var(--line-strong);
+  color:var(--text);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-family:'IBM Plex Sans';
+  font-size:13.5px;
+}
+input:focus, select:focus{ outline:none; border-color:var(--gold); }
+input[type=number], input[type=date]{ font-family:'IBM Plex Mono'; }
+
+.empty-state{ text-align:center; padding: 50px 20px; color:var(--text-dim); }
+.empty-state .glyph{ font-size:34px; color:var(--gold); margin-bottom:12px; font-family:'Fraunces'; }
+.empty-state p{ font-size:13.5px; max-width:340px; margin: 8px auto 0; line-height:1.6; }
+
+.chip-grid{ display:grid; grid-template-columns: repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+.chip{ background:var(--surface-2); border:1px solid var(--line); border-radius: var(--radius); padding:16px 18px; position:relative; }
+.chip .chip-name{ font-family:'Fraunces'; font-size:16px; font-weight:600; margin-bottom:8px; }
+.chip .chip-meta{ font-size:12px; color:var(--text-dim); line-height:1.8; }
+.chip .chip-meta b{ color:var(--text); font-family:'IBM Plex Mono'; }
+.chip .chip-actions{ position:absolute; top:12px; right:12px; display:flex; gap:4px; }
+
+.bar-row{ display:grid; grid-template-columns: 100px 1fr 90px; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); }
+.bar-row:last-child{ border:none; }
+.bar-track{ height:8px; background:var(--surface-2); border-radius:4px; overflow:hidden; }
+.bar-fill{ height:100%; background: linear-gradient(90deg, var(--sage), var(--gold)); border-radius:4px; }
+
+table.annual{ width:100%; border-collapse:collapse; font-size:12.5px; }
+table.annual th, table.annual td{ padding:9px 8px; text-align:right; border-bottom:1px solid var(--line); font-family:'IBM Plex Mono'; white-space:nowrap; }
+table.annual th{ color:var(--text-dim); font-weight:500; text-transform:uppercase; font-size:10.5px; letter-spacing:0.5px; border-bottom:1px solid var(--line-strong); }
+table.annual td:first-child, table.annual th:first-child{ text-align:left; font-family:'IBM Plex Sans'; }
+table.annual tr.total td{ font-weight:700; color:var(--gold); border-top:1px solid var(--line-strong); }
+.table-scroll{ overflow-x:auto; }
+
+.section-label{ font-size:11px; text-transform:uppercase; letter-spacing:1.2px; color:var(--gold); margin: 26px 0 12px; display:flex; align-items:center; gap:10px; }
+.section-label::after{ content:''; flex:1; height:1px; background:var(--line); }
+
+.toast{
+  position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(20px);
+  background: var(--surface-2); border:1px solid var(--gold); color:var(--text);
+  padding:11px 20px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none;
+  transition: all .25s ease; z-index:50; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+}
+.toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+.loading{ padding:60px; text-align:center; color:var(--text-dim); font-family:'IBM Plex Mono'; font-size:13px;}
+</style>
+</head>
+<body>
+
+<div id="auth-screen">
+  <div class="mark">Razão</div>
+  <div class="tag">livro-caixa pessoal</div>
+  <button class="google-btn" id="google-signin">
+    <svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34.6 5.1 29.6 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.4-.1-2.7-.4-4.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.6 15.9 18.9 13 24 13c3.1 0 5.8 1.1 8 3l6-6C34.6 5.1 29.6 3 24 3 16.3 3 9.7 7.4 6.3 14.7z"/><path fill="#4CAF50" d="M24 45c5.5 0 10.4-1.9 14.3-5.1l-6.6-5.6C29.6 36.1 26.9 37 24 37c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.6 40.5 16.3 45 24 45z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.2-4.1 5.6l6.6 5.6C41.6 36 45 30.5 45 24c0-1.4-.1-2.7-.4-3.5z"/></svg>
+    Entrar com o Google
+  </button>
+  <div id="auth-status"></div>
+  <div class="note">Seus dados ficam salvos na sua própria conta, de forma privada. Só você tem acesso.</div>
+</div>
+
+<div id="app">
+  <nav class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">Razão <span>livro-caixa</span></div>
+    </div>
+    <div class="user-chip">
+      <img id="user-photo" src="" alt="">
+      <div class="who">
+        <div class="name" id="user-name">—</div>
+        <div class="email" id="user-email">—</div>
+      </div>
+    </div>
+    <div class="nav" id="nav">
+      <div class="nav-item" data-view="resumo"><span class="num">01</span>Resumo</div>
+      <div class="nav-item" data-view="lancamentos"><span class="num">02</span>Lançamentos</div>
+      <div class="nav-item" data-view="cartoes"><span class="num">03</span>Cartões</div>
+      <div class="nav-item" data-view="categorias"><span class="num">04</span>Categorias</div>
+      <div class="nav-item" data-view="anual"><span class="num">05</span>Visão Anual</div>
+      <div class="nav-item" data-view="relatorio"><span class="num">06</span>Relatório Mensal</div>
+    </div>
+    <div class="sync-badge" id="sync-badge"><span class="dot"></span><span id="sync-text">Sincronizado</span></div>
+    <div class="sidebar-foot">
+      Seus dados são salvos automaticamente na nuvem e ficam disponíveis em qualquer dispositivo em que você entrar.
+      <button class="logout-btn" id="logout-btn">Sair da conta</button>
+    </div>
+  </nav>
+  <main id="main"><div class="loading">carregando o livro-caixa…</div></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- Firebase SDK (compat, sem necessidade de build) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<!-- Suas chaves do Firebase (edite firebase-config.js) -->
+<script src="firebase-config.js"></script>
+
+<script>
+// ---------- Firebase init ----------
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+db.enablePersistence({ synchronizeTabs: true }).catch(()=>{ /* multi-tab / unsupported browser - ok to ignore */ });
+
+let currentUser = null;
+let unsubscribeSnapshot = null;
+
+const authScreen = document.getElementById('auth-screen');
+const appRoot = document.getElementById('app');
+const authStatus = document.getElementById('auth-status');
+
+document.getElementById('google-signin').addEventListener('click', ()=>{
+  authStatus.textContent = 'Abrindo login do Google…';
+  const provider = new firebase.auth.GoogleAuthProvider();
+  auth.signInWithPopup(provider).catch(err=>{
+    if(err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request'){
+      auth.signInWithRedirect(provider);
+    } else {
+      authStatus.textContent = 'Não foi possível entrar: ' + err.message;
+    }
+  });
+});
+document.getElementById('logout-btn').addEventListener('click', ()=>{
+  if(unsubscribeSnapshot){ unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+  auth.signOut();
+});
+auth.getRedirectResult().catch(err=>{
+  if(err && err.code) authStatus.textContent = 'Não foi possível entrar: ' + err.message;
+});
+
+auth.onAuthStateChanged(user=>{
+  if(user){
+    currentUser = user;
+    authScreen.style.display = 'none';
+    appRoot.classList.add('show');
+    document.getElementById('user-photo').src = user.photoURL || '';
+    document.getElementById('user-name').textContent = user.displayName || 'Sem nome';
+    document.getElementById('user-email').textContent = user.email || '';
+    attachSync(user.uid);
+  } else {
+    currentUser = null;
+    appRoot.classList.remove('show');
+    authScreen.style.display = 'flex';
+  }
+});
+
+// ---------- App state ----------
+let state = { cards: [], categories: [], transactions: [] };
+let currentView = 'resumo';
+let loaded = false;
+let applyingRemote = false;
+
+const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const MONTHS_SHORT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+function fmtBRL(v){ return (v||0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'}); }
+function fmtDate(iso){ if(!iso) return '—'; const [y,m,d] = iso.split('-'); return `${d}/${m}/${y}`; }
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(()=> t.classList.remove('show'), 2200);
+}
+function setSyncing(on){
+  const badge = document.getElementById('sync-badge');
+  badge.classList.toggle('syncing', on);
+  document.getElementById('sync-text').textContent = on ? 'Salvando…' : 'Sincronizado';
+}
+
+// ---------- Firestore sync ----------
+function attachSync(uid){
+  const docRef = db.collection('users').doc(uid);
+  unsubscribeSnapshot = docRef.onSnapshot(snap=>{
+    const data = snap.data();
+    applyingRemote = true;
+    if(data && data.state){
+      state = data.state;
+    } else {
+      state = { cards: [], categories: [], transactions: [] };
+    }
+    loaded = true;
+    applyingRemote = false;
+    render();
+  }, err=>{
+    console.error('Erro de sincronização', err);
+    showToast('Erro ao sincronizar com a nuvem.');
+  });
+}
+let saveTimer = null;
+function saveState(){
+  if(applyingRemote || !currentUser) return;
+  setSyncing(true);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{
+    db.collection('users').doc(currentUser.uid).set({ state, updatedAt: firebase.firestore.FieldValue.serverTimestamp() })
+      .then(()=> setSyncing(false))
+      .catch(err=>{ console.error(err); showToast('Não foi possível salvar na nuvem.'); setSyncing(false); });
+  }, 400);
+}
+
+// ---------- Invoice / installment logic ----------
+function firstInvoiceMonth(dateStr, closingDay){
+  const d = new Date(dateStr + 'T00:00:00');
+  const day = d.getDate();
+  let month = d.getMonth();
+  let year = d.getFullYear();
+  let offset = day <= closingDay ? 1 : 2;
+  month += offset;
+  year += Math.floor(month / 12);
+  month = ((month % 12) + 12) % 12;
+  return { year, month };
+}
+function addMonths(year, month, n){
+  let m = month + n;
+  let y = year + Math.floor(m/12);
+  m = ((m % 12) + 12) % 12;
+  return { year: y, month: m };
+}
+function getCard(id){ return state.cards.find(c=>c.id===id); }
+function getCategory(id){ return state.categories.find(c=>c.id===id); }
+function expandInstallments(tx){
+  const card = getCard(tx.cardId);
+  const closing = card ? Number(card.closingDay) : 1;
+  const n = Math.max(1, Number(tx.installments)||1);
+  const perValue = Math.round((Number(tx.value)/n) * 100) / 100;
+  const base = firstInvoiceMonth(tx.date, closing);
+  const out = [];
+  for(let i=0;i<n;i++){
+    const {year, month} = addMonths(base.year, base.month, i);
+    out.push({ txId: tx.id, cardId: tx.cardId, categoryId: tx.categoryId, year, month, value: perValue, seq: i+1, of: n, desc: tx.description, date: tx.date });
+  }
+  return out;
+}
+function allInstallments(){ return state.transactions.flatMap(expandInstallments); }
+
+// ---------- Rendering ----------
+function el(html){ const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
+function setView(v){
+  currentView = v;
+  document.querySelectorAll('.nav-item').forEach(n=> n.classList.toggle('active', n.dataset.view===v));
+  render();
+}
+document.getElementById('nav').addEventListener('click', (e)=>{
+  const item = e.target.closest('.nav-item');
+  if(item) setView(item.dataset.view);
+});
+
+function render(){
+  if(!loaded){ return; }
+  document.querySelectorAll('.nav-item').forEach(n=> n.classList.toggle('active', n.dataset.view===currentView));
+  const main = document.getElementById('main');
+  main.innerHTML = '';
+  const renderers = { resumo: renderResumo, lancamentos: renderLancamentos, cartoes: renderCartoes, categorias: renderCategorias, anual: renderAnual, relatorio: renderRelatorioMensal };
+  main.appendChild(renderers[currentView]());
+}
+
+// ----- RESUMO -----
+function renderResumo(){
+  const wrap = el(`<div></div>`);
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Resumo</h1><div class="page-sub">Panorama geral dos seus gastos registrados.</div></div>
+  </div>`));
+
+  const totalGeral = state.transactions.reduce((s,t)=> s + Number(t.value), 0);
+  const totalCartoes = state.cards.length;
+  const totalCategorias = state.categories.length;
+  const now = new Date();
+  const thisMonthKey = `${now.getFullYear()}-${now.getMonth()}`;
+  const totalMesAtual = allInstallments().filter(i=> `${i.year}-${i.month}` === thisMonthKey).reduce((s,i)=>s+i.value,0);
+
+  wrap.appendChild(el(`<div class="ledger-strip">
+    <div class="ledger-stat"><span class="lbl">Total lançado</span><span class="val gold">${fmtBRL(totalGeral)}</span></div>
+    <div class="ledger-stat"><span class="lbl">Faturas — mês atual</span><span class="val coral">${fmtBRL(totalMesAtual)}</span></div>
+    <div class="ledger-stat"><span class="lbl">Cartões cadastrados</span><span class="val">${totalCartoes}</span></div>
+    <div class="ledger-stat"><span class="lbl">Categorias</span><span class="val">${totalCategorias}</span></div>
+  </div>`));
+
+  if(state.transactions.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state">
+      <div class="glyph">§</div>
+      <div style="font-family:'Fraunces';font-size:16px;">O livro está em branco</div>
+      <p>Cadastre seus cartões e categorias, depois registre o primeiro lançamento para ver os totais aqui.</p>
+    </div></div>`));
+    return wrap;
+  }
+
+  wrap.appendChild(el(`<div class="section-label">Total por categoria</div>`));
+  const catCard = el(`<div class="card"></div>`);
+  const catTotals = {};
+  state.transactions.forEach(t=>{ catTotals[t.categoryId] = (catTotals[t.categoryId]||0) + Number(t.value); });
+  const catEntries = Object.entries(catTotals).sort((a,b)=>b[1]-a[1]);
+  const maxCat = Math.max(...catEntries.map(e=>e[1]), 1);
+  catEntries.forEach(([catId, total])=>{
+    const cat = getCategory(catId);
+    catCard.appendChild(el(`<div class="bar-row">
+      <div>${cat ? cat.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCat*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(catCard);
+
+  wrap.appendChild(el(`<div class="section-label">Total por cartão</div>`));
+  const cardCard = el(`<div class="card"></div>`);
+  const cardTotals = {};
+  state.transactions.forEach(t=>{ cardTotals[t.cardId] = (cardTotals[t.cardId]||0) + Number(t.value); });
+  const cardEntries = Object.entries(cardTotals).sort((a,b)=>b[1]-a[1]);
+  const maxCardV = Math.max(...cardEntries.map(e=>e[1]), 1);
+  cardEntries.forEach(([cardId, total])=>{
+    const c = getCard(cardId);
+    cardCard.appendChild(el(`<div class="bar-row">
+      <div>${c ? c.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCardV*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(cardCard);
+  return wrap;
+}
+
+// ----- LANÇAMENTOS -----
+function renderLancamentos(){
+  const wrap = el(`<div></div>`);
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Lançamentos</h1><div class="page-sub">Registre suas compras. Fatura e valor da parcela são calculados automaticamente.</div></div>
+  </div>`));
+
+  if(state.cards.length===0 || state.categories.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state">
+      <div class="glyph">§</div>
+      <div style="font-family:'Fraunces';font-size:16px;">Cadastre cartões e categorias primeiro</div>
+      <p>Para lançar um gasto você precisa ter ao menos um cartão e uma categoria cadastrados.</p>
+      <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;">
+        <button class="btn btn-ghost btn-sm" id="go-cartoes">Ir para Cartões</button>
+        <button class="btn btn-ghost btn-sm" id="go-categorias">Ir para Categorias</button>
+      </div>
+    </div></div>`));
+    wrap.querySelector('#go-cartoes').onclick = ()=> setView('cartoes');
+    wrap.querySelector('#go-categorias').onclick = ()=> setView('categorias');
+    return wrap;
+  }
+
+  const formCard = el(`<div class="card">
+    <div class="card-title">Novo lançamento</div>
+    <div class="card-desc">Preencha os campos abaixo e clique em registrar.</div>
+    <div class="form-grid">
+      <div><label>Data da compra</label><input type="date" id="f-date" value="${new Date().toISOString().slice(0,10)}"></div>
+      <div><label>Descrição</label><input type="text" id="f-desc" placeholder="Ex: Mercado da semana"></div>
+      <div><label>Cartão</label><select id="f-card">${state.cards.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}</select></div>
+      <div><label>Categoria</label><select id="f-cat">${state.categories.map(c=>`<option value="${c.id}">${c.name} · ${c.group}</option>`).join('')}</select></div>
+      <div><label>Valor total (R$)</label><input type="number" step="0.01" min="0" id="f-value" placeholder="0,00"></div>
+      <div><label>Parcelas</label><input type="number" min="1" step="1" id="f-installments" value="1"></div>
+    </div>
+    <button class="btn" id="f-submit">Registrar lançamento</button>
+  </div>`);
+  formCard.querySelector('#f-submit').onclick = ()=>{
+    const date = formCard.querySelector('#f-date').value;
+    const desc = formCard.querySelector('#f-desc').value.trim();
+    const cardId = formCard.querySelector('#f-card').value;
+    const categoryId = formCard.querySelector('#f-cat').value;
+    const value = parseFloat(formCard.querySelector('#f-value').value);
+    const installments = parseInt(formCard.querySelector('#f-installments').value) || 1;
+    if(!date || !desc || !value || value<=0){ showToast('Preencha data, descrição e um valor válido.'); return; }
+    state.transactions.push({ id: uid(), date, description: desc, cardId, categoryId, value, installments });
+    saveState(); showToast('Lançamento registrado.'); render();
+  };
+  wrap.appendChild(formCard);
+
+  wrap.appendChild(el(`<div class="section-label">Histórico (${state.transactions.length})</div>`));
+  const listCard = el(`<div class="card"></div>`);
+  if(state.transactions.length===0){
+    listCard.appendChild(el(`<div class="empty-state"><p>Nenhum lançamento ainda.</p></div>`));
+  } else {
+    listCard.appendChild(el(`<div class="ledger-row head">
+      <div>Data</div><div>Descrição</div><div>Cartão</div><div>Categoria</div><div style="text-align:right">Valor</div><div></div>
+    </div>`));
+    const sorted = [...state.transactions].sort((a,b)=> b.date.localeCompare(a.date));
+    sorted.forEach(t=>{
+      const card = getCard(t.cardId); const cat = getCategory(t.categoryId);
+      const row = el(`<div class="ledger-row">
+        <div class="mono" data-label="Data">${fmtDate(t.date)}</div>
+        <div data-label="Descrição">${t.description}${t.installments>1 ? ` <span class="tag">${t.installments}x</span>` : ''}</div>
+        <div data-label="Cartão"><span class="tag">${card?card.name:'—'}</span></div>
+        <div data-label="Categoria"><span class="tag">${cat?cat.name:'—'}</span></div>
+        <div class="amount" data-label="Valor">${fmtBRL(t.value)}</div>
+        <div><button class="icon-btn" title="Excluir">✕</button></div>
+      </div>`);
+      row.querySelector('.icon-btn').onclick = ()=>{
+        state.transactions = state.transactions.filter(x=>x.id!==t.id);
+        saveState(); showToast('Lançamento removido.'); render();
+      };
+      listCard.appendChild(row);
+    });
+  }
+  wrap.appendChild(listCard);
+  return wrap;
+}
+
+// ----- CARTÕES -----
+function renderCartoes(){
+  const wrap = el(`<div></div>`);
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Cartões</h1><div class="page-sub">Cadastre seus cartões de crédito. Isso alimenta o cálculo automático de faturas.</div></div>
+  </div>`));
+
+  const formCard = el(`<div class="card">
+    <div class="card-title">Novo cartão</div>
+    <div class="form-grid">
+      <div><label>Nome do cartão</label><input type="text" id="c-name" placeholder="Ex: Nubank"></div>
+      <div><label>Dia de fechamento</label><input type="number" id="c-closing" min="1" max="31" placeholder="Ex: 29"></div>
+      <div><label>Dia de vencimento</label><input type="number" id="c-due" min="1" max="31" placeholder="Ex: 10"></div>
+      <div><label>Limite (R$)</label><input type="number" step="0.01" id="c-limit" placeholder="Opcional"></div>
+    </div>
+    <button class="btn" id="c-submit">Adicionar cartão</button>
+  </div>`);
+  formCard.querySelector('#c-submit').onclick = ()=>{
+    const name = formCard.querySelector('#c-name').value.trim();
+    const closingDay = parseInt(formCard.querySelector('#c-closing').value);
+    const dueDay = parseInt(formCard.querySelector('#c-due').value);
+    const limit = parseFloat(formCard.querySelector('#c-limit').value) || null;
+    if(!name || !closingDay || !dueDay){ showToast('Preencha nome, fechamento e vencimento.'); return; }
+    state.cards.push({ id: uid(), name, closingDay, dueDay, limit });
+    saveState(); showToast('Cartão adicionado.'); render();
+  };
+  wrap.appendChild(formCard);
+
+  wrap.appendChild(el(`<div class="section-label">Cartões cadastrados (${state.cards.length})</div>`));
+  if(state.cards.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state"><div class="glyph">§</div><p>Nenhum cartão ainda. Adicione o primeiro acima.</p></div></div>`));
+  } else {
+    const grid = el(`<div class="chip-grid"></div>`);
+    state.cards.forEach(c=>{
+      const chip = el(`<div class="chip">
+        <div class="chip-actions"><button class="icon-btn" title="Excluir">✕</button></div>
+        <div class="chip-name">${c.name}</div>
+        <div class="chip-meta">
+          Fecha dia <b>${c.closingDay}</b> · vence dia <b>${c.dueDay}</b><br>
+          ${c.limit ? `Limite <b>${fmtBRL(c.limit)}</b>` : 'Sem limite informado'}
+        </div>
+      </div>`);
+      chip.querySelector('.icon-btn').onclick = ()=>{
+        const inUse = state.transactions.some(t=>t.cardId===c.id);
+        if(inUse && !confirm('Este cartão possui lançamentos vinculados. Remover mesmo assim?')) return;
+        state.cards = state.cards.filter(x=>x.id!==c.id);
+        saveState(); showToast('Cartão removido.'); render();
+      };
+      grid.appendChild(chip);
+    });
+    wrap.appendChild(grid);
+  }
+  return wrap;
+}
+
+// ----- CATEGORIAS -----
+function renderCategorias(){
+  const wrap = el(`<div></div>`);
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Categorias</h1><div class="page-sub">Organize seus gastos por categoria e grupo.</div></div>
+  </div>`));
+
+  const formCard = el(`<div class="card">
+    <div class="card-title">Nova categoria</div>
+    <div class="form-grid">
+      <div><label>Categoria</label><input type="text" id="cat-name" placeholder="Ex: Mercado"></div>
+      <div><label>Grupo</label><input type="text" id="cat-group" placeholder="Ex: Alimentação"></div>
+      <div><label>Gasto fixo?</label><select id="cat-fixed"><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
+    </div>
+    <button class="btn" id="cat-submit">Adicionar categoria</button>
+  </div>`);
+  formCard.querySelector('#cat-submit').onclick = ()=>{
+    const name = formCard.querySelector('#cat-name').value.trim();
+    const group = formCard.querySelector('#cat-group').value.trim();
+    const fixed = formCard.querySelector('#cat-fixed').value;
+    if(!name || !group){ showToast('Preencha categoria e grupo.'); return; }
+    state.categories.push({ id: uid(), name, group, fixed });
+    saveState(); showToast('Categoria adicionada.'); render();
+  };
+  wrap.appendChild(formCard);
+
+  wrap.appendChild(el(`<div class="section-label">Categorias cadastradas (${state.categories.length})</div>`));
+  if(state.categories.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state"><div class="glyph">§</div><p>Nenhuma categoria ainda. Adicione a primeira acima.</p></div></div>`));
+  } else {
+    const grid = el(`<div class="chip-grid"></div>`);
+    state.categories.forEach(c=>{
+      const chip = el(`<div class="chip">
+        <div class="chip-actions"><button class="icon-btn" title="Excluir">✕</button></div>
+        <div class="chip-name">${c.name}</div>
+        <div class="chip-meta">Grupo: <b>${c.group}</b><br>Gasto fixo: <b>${c.fixed}</b></div>
+      </div>`);
+      chip.querySelector('.icon-btn').onclick = ()=>{
+        const inUse = state.transactions.some(t=>t.categoryId===c.id);
+        if(inUse && !confirm('Esta categoria possui lançamentos vinculados. Remover mesmo assim?')) return;
+        state.categories = state.categories.filter(x=>x.id!==c.id);
+        saveState(); showToast('Categoria removida.'); render();
+      };
+      grid.appendChild(chip);
+    });
+    wrap.appendChild(grid);
+  }
+  return wrap;
+}
+
+// ----- VISÃO ANUAL -----
+function renderAnual(){
+  const wrap = el(`<div></div>`);
+  const yearNow = new Date().getFullYear();
+  if(!renderAnual._year) renderAnual._year = yearNow;
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Visão Anual</h1><div class="page-sub">Quanto pagar por cartão, em cada mês do ano — calculado a partir das faturas.</div></div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button class="btn btn-ghost btn-sm" id="prev-year">‹</button>
+      <div class="mono" style="min-width:50px;text-align:center;font-size:16px;">${renderAnual._year}</div>
+      <button class="btn btn-ghost btn-sm" id="next-year">›</button>
+    </div>
+  </div>`));
+  wrap.querySelector('#prev-year').onclick = ()=>{ renderAnual._year--; render(); };
+  wrap.querySelector('#next-year').onclick = ()=>{ renderAnual._year++; render(); };
+
+  if(state.cards.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state"><div class="glyph">§</div><p>Cadastre cartões para ver o panorama anual.</p></div></div>`));
+    return wrap;
+  }
+
+  const insts = allInstallments().filter(i=> i.year === renderAnual._year);
+  const matrix = {};
+  state.cards.forEach(c=> matrix[c.id] = new Array(12).fill(0));
+  insts.forEach(i=>{ if(matrix[i.cardId]) matrix[i.cardId][i.month] += i.value; });
+
+  const tableWrap = el(`<div class="card"><div class="table-scroll"><table class="annual">
+    <thead><tr><th>Cartão</th>${MONTHS_SHORT.map(m=>`<th>${m}</th>`).join('')}<th>Total ano</th></tr></thead>
+    <tbody></tbody>
+  </table></div></div>`);
+  const tbody = tableWrap.querySelector('tbody');
+  const yearTotals = new Array(12).fill(0);
+  state.cards.forEach(c=>{
+    const row = matrix[c.id];
+    const total = row.reduce((a,b)=>a+b,0);
+    row.forEach((v,i)=> yearTotals[i]+=v);
+    tbody.appendChild(el(`<tr><td>${c.name}</td>${row.map(v=>`<td>${v? fmtBRL(v) : '—'}</td>`).join('')}<td style="color:var(--gold);font-weight:600">${fmtBRL(total)}</td></tr>`));
+  });
+  const grandTotal = yearTotals.reduce((a,b)=>a+b,0);
+  tbody.appendChild(el(`<tr class="total"><td>Total geral</td>${yearTotals.map(v=>`<td>${v? fmtBRL(v):'—'}</td>`).join('')}<td>${fmtBRL(grandTotal)}</td></tr>`));
+  wrap.appendChild(tableWrap);
+  return wrap;
+}
+
+// ----- RELATÓRIO MENSAL -----
+function renderRelatorioMensal(){
+  const wrap = el(`<div></div>`);
+  const now = new Date();
+  if(renderRelatorioMensal._year === undefined) renderRelatorioMensal._year = now.getFullYear();
+  if(renderRelatorioMensal._month === undefined) renderRelatorioMensal._month = now.getMonth();
+  const year = renderRelatorioMensal._year;
+  const month = renderRelatorioMensal._month;
+
+  wrap.appendChild(el(`<div class="page-head">
+    <div><h1 class="page-title">Relatório Mensal</h1><div class="page-sub">Detalhamento da fatura de um mês específico, por categoria, cartão e lançamento.</div></div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button class="btn btn-ghost btn-sm" id="prev-month">‹</button>
+      <div class="mono" style="min-width:150px;text-align:center;font-size:16px;">${MONTHS[month]} / ${year}</div>
+      <button class="btn btn-ghost btn-sm" id="next-month">›</button>
+    </div>
+  </div>`));
+  wrap.querySelector('#prev-month').onclick = ()=>{
+    const r = addMonths(year, month, -1);
+    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+    render();
+  };
+  wrap.querySelector('#next-month').onclick = ()=>{
+    const r = addMonths(year, month, 1);
+    renderRelatorioMensal._year = r.year; renderRelatorioMensal._month = r.month;
+    render();
+  };
+
+  const insts = allInstallments().filter(i=> i.year===year && i.month===month);
+
+  if(insts.length===0){
+    wrap.appendChild(el(`<div class="card"><div class="empty-state">
+      <div class="glyph">§</div>
+      <div style="font-family:'Fraunces';font-size:16px;">Nenhuma fatura neste mês</div>
+      <p>Não há lançamentos (nem parcelas) caindo na fatura de ${MONTHS[month]} de ${year}.</p>
+    </div></div>`));
+    return wrap;
+  }
+
+  const totalMes = insts.reduce((s,i)=>s+i.value,0);
+  const porCartao = {};
+  insts.forEach(i=>{ porCartao[i.cardId] = (porCartao[i.cardId]||0) + i.value; });
+  const porCategoria = {};
+  insts.forEach(i=>{ porCategoria[i.categoryId] = (porCategoria[i.categoryId]||0) + i.value; });
+
+  wrap.appendChild(el(`<div class="ledger-strip">
+    <div class="ledger-stat"><span class="lbl">Total da fatura do mês</span><span class="val gold">${fmtBRL(totalMes)}</span></div>
+    <div class="ledger-stat"><span class="lbl">Lançamentos</span><span class="val">${insts.length}</span></div>
+    <div class="ledger-stat"><span class="lbl">Cartões usados</span><span class="val">${Object.keys(porCartao).length}</span></div>
+  </div>`));
+
+  wrap.appendChild(el(`<div class="section-label">Total por categoria</div>`));
+  const catCard = el(`<div class="card"></div>`);
+  const catEntries = Object.entries(porCategoria).sort((a,b)=>b[1]-a[1]);
+  const maxCat = Math.max(...catEntries.map(e=>e[1]), 1);
+  catEntries.forEach(([catId, total])=>{
+    const cat = getCategory(catId);
+    catCard.appendChild(el(`<div class="bar-row">
+      <div>${cat ? cat.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCat*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(catCard);
+
+  wrap.appendChild(el(`<div class="section-label">Total por cartão</div>`));
+  const cardCard = el(`<div class="card"></div>`);
+  const cardEntries = Object.entries(porCartao).sort((a,b)=>b[1]-a[1]);
+  const maxCardV = Math.max(...cardEntries.map(e=>e[1]), 1);
+  cardEntries.forEach(([cardId, total])=>{
+    const c = getCard(cardId);
+    cardCard.appendChild(el(`<div class="bar-row">
+      <div>${c ? c.name : '—'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(total/maxCardV*100).toFixed(1)}%"></div></div>
+      <div class="amount">${fmtBRL(total)}</div>
+    </div>`));
+  });
+  wrap.appendChild(cardCard);
+
+  wrap.appendChild(el(`<div class="section-label">Lançamentos do mês (${insts.length})</div>`));
+  const listCard = el(`<div class="card"></div>`);
+  listCard.appendChild(el(`<div class="ledger-row head">
+    <div>Compra</div><div>Descrição</div><div>Cartão</div><div>Categoria</div><div style="text-align:right">Valor</div><div></div>
+  </div>`));
+  const sortedInsts = [...insts].sort((a,b)=> a.date.localeCompare(b.date));
+  sortedInsts.forEach(i=>{
+    const card = getCard(i.cardId); const cat = getCategory(i.categoryId);
+    listCard.appendChild(el(`<div class="ledger-row">
+      <div class="mono" data-label="Compra">${fmtDate(i.date)}</div>
+      <div data-label="Descrição">${i.desc}${i.of>1 ? ` <span class="tag">${i.seq}/${i.of}</span>` : ''}</div>
+      <div data-label="Cartão"><span class="tag">${card?card.name:'—'}</span></div>
+      <div data-label="Categoria"><span class="tag">${cat?cat.name:'—'}</span></div>
+      <div class="amount" data-label="Valor">${fmtBRL(i.value)}</div>
+      <div></div>
+    </div>`));
+  });
+  wrap.appendChild(listCard);
+
+  return wrap;
+}
+
+setView('resumo');
+</script>
+</body>
+</html>
