@@ -492,6 +492,51 @@ function saveState(){
   }, 400);
 }
 
+// ---------- Anexos (guardados separados do state principal) ----------
+const MAX_ATTACHMENT_BYTES = 700 * 1024; // ~700KB de arquivo original
+function fileToBase64(file){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onload = ()=> resolve(reader.result); // já vem como data URL (data:mime;base64,...)
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+async function saveAttachment(txId, file){
+  if(!currentUser) return;
+  const dataUrl = await fileToBase64(file);
+  await db.collection('users').doc(currentUser.uid).collection('attachments').doc(txId).set({
+    data: dataUrl, fileName: file.name, mimeType: file.type, size: file.size,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+}
+async function getAttachment(txId){
+  if(!currentUser) return null;
+  const snap = await db.collection('users').doc(currentUser.uid).collection('attachments').doc(txId).get();
+  return snap.exists ? snap.data() : null;
+}
+async function deleteAttachment(txId){
+  if(!currentUser) return;
+  try{ await db.collection('users').doc(currentUser.uid).collection('attachments').doc(txId).delete(); }
+  catch(e){ /* ok se não existir */ }
+}
+async function openAttachment(txId){
+  showToast('Abrindo anexo…');
+  try{
+    const att = await getAttachment(txId);
+    if(!att){ showToast('Anexo não encontrado.'); return; }
+    const w = window.open();
+    if(att.mimeType && att.mimeType.startsWith('image/')){
+      w.document.write(`<title>${att.fileName||'Anexo'}</title><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh;"><img src="${att.data}" style="max-width:100%;max-height:100vh;"></body>`);
+    } else {
+      w.document.write(`<title>${att.fileName||'Anexo'}</title><body style="margin:0;"><embed src="${att.data}" type="${att.mimeType||'application/pdf'}" width="100%" height="100%" style="position:fixed;top:0;left:0;"></body>`);
+    }
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível abrir o anexo.');
+  }
+}
+
 // ---------- Invoice / installment logic ----------
 function firstInvoiceMonth(dateStr, closingDay){
   const d = new Date(dateStr + 'T00:00:00');
@@ -521,7 +566,7 @@ function expandInstallments(tx){
   const out = [];
   for(let i=0;i<n;i++){
     const {year, month} = addMonths(base.year, base.month, i);
-    out.push({ txId: tx.id, cardId: tx.cardId, categoryId: tx.categoryId, year, month, value: perValue, seq: i+1, of: n, desc: tx.description, date: tx.date });
+    out.push({ txId: tx.id, cardId: tx.cardId, categoryId: tx.categoryId, year, month, value: perValue, seq: i+1, of: n, desc: tx.description, date: tx.date, hasAttachment: !!tx.hasAttachment });
   }
   return out;
 }
@@ -543,9 +588,19 @@ function render(){
   if(!loaded){ return; }
   document.querySelectorAll('.nav-item').forEach(n=> n.classList.toggle('active', n.dataset.view===currentView));
   const main = document.getElementById('main');
+  const active = document.activeElement;
+  const focusId = (active && active.id && main.contains(active)) ? active.id : null;
+  const selStart = (focusId && 'selectionStart' in active) ? active.selectionStart : null;
   main.innerHTML = '';
   const renderers = { resumo: renderResumo, lancamentos: renderLancamentos, cartoes: renderCartoes, categorias: renderCategorias, anual: renderAnual, relatorio: renderRelatorioMensal };
   main.appendChild(renderers[currentView]());
+  if(focusId){
+    const el2 = document.getElementById(focusId);
+    if(el2){
+      el2.focus();
+      if(selStart !== null && el2.setSelectionRange){ try{ el2.setSelectionRange(selStart, selStart); }catch(e){} }
+    }
+  }
 }
 
 // ----- RESUMO -----
@@ -644,31 +699,82 @@ function renderLancamentos(){
       <div><label>Categoria</label><select id="f-cat">${state.categories.map(c=>`<option value="${c.id}">${c.name} · ${c.group}</option>`).join('')}</select></div>
       <div><label>Valor total (R$)</label><input type="number" step="0.01" min="0" id="f-value" placeholder="0,00"></div>
       <div><label>Parcelas</label><input type="number" min="1" step="1" id="f-installments" value="1"></div>
+      <div><label>Anexo (print ou PDF, opcional)</label><input type="file" id="f-attachment" accept="image/*,application/pdf"></div>
     </div>
+    <div class="card-desc" style="margin-top:-6px;margin-bottom:14px;">Tamanho máximo do anexo: ~700 KB.</div>
     <button class="btn" id="f-submit">Registrar lançamento</button>
   </div>`);
-  formCard.querySelector('#f-submit').onclick = ()=>{
+  formCard.querySelector('#f-submit').onclick = async ()=>{
     const date = formCard.querySelector('#f-date').value;
     const desc = formCard.querySelector('#f-desc').value.trim();
     const cardId = formCard.querySelector('#f-card').value;
     const categoryId = formCard.querySelector('#f-cat').value;
     const value = parseFloat(formCard.querySelector('#f-value').value);
     const installments = parseInt(formCard.querySelector('#f-installments').value) || 1;
+    const fileInput = formCard.querySelector('#f-attachment');
+    const file = fileInput.files && fileInput.files[0];
     if(!date || !desc || !value || value<=0){ showToast('Preencha data, descrição e um valor válido.'); return; }
-    state.transactions.push({ id: uid(), date, description: desc, cardId, categoryId, value, installments });
-    saveState(); showToast('Lançamento registrado.'); render();
+    if(file && file.size > MAX_ATTACHMENT_BYTES){
+      showToast('Anexo muito grande (máx. ~700 KB). Comprima a imagem ou o PDF e tente de novo.');
+      return;
+    }
+    const submitBtn = formCard.querySelector('#f-submit');
+    submitBtn.disabled = true; submitBtn.textContent = file ? 'Enviando anexo…' : 'Registrando…';
+    const newTx = { id: uid(), date, description: desc, cardId, categoryId, value, installments, hasAttachment: !!file };
+    try{
+      if(file){ await saveAttachment(newTx.id, file); }
+      state.transactions.push(newTx);
+      saveState(); showToast('Lançamento registrado.'); render();
+    }catch(e){
+      console.error(e);
+      showToast('Não foi possível salvar o anexo. O lançamento não foi registrado.');
+      submitBtn.disabled = false; submitBtn.textContent = 'Registrar lançamento';
+    }
   };
   wrap.appendChild(formCard);
 
   wrap.appendChild(el(`<div class="section-label">Histórico (${state.transactions.length})</div>`));
+
+  if(renderLancamentos._search === undefined) renderLancamentos._search = '';
+  if(renderLancamentos._cardF === undefined) renderLancamentos._cardF = 'todos';
+  if(renderLancamentos._catF === undefined) renderLancamentos._catF = 'todos';
+
+  const searchCard = el(`<div class="card">
+    <div class="form-grid" style="margin-bottom:0;">
+      <div><label>Buscar por descrição</label><input type="text" id="s-text" placeholder="Ex: mercado, uber, Galaxy..." value="${renderLancamentos._search}"></div>
+      <div><label>Cartão</label><select id="s-card">
+        <option value="todos">Todos os cartões</option>
+        ${state.cards.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}
+      </select></div>
+      <div><label>Categoria</label><select id="s-cat">
+        <option value="todos">Todas as categorias</option>
+        ${state.categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}
+      </select></div>
+    </div>
+  </div>`);
+  searchCard.querySelector('#s-card').value = renderLancamentos._cardF;
+  searchCard.querySelector('#s-cat').value = renderLancamentos._catF;
+  searchCard.querySelector('#s-text').oninput = (e)=>{ renderLancamentos._search = e.target.value; render(); };
+  searchCard.querySelector('#s-card').onchange = (e)=>{ renderLancamentos._cardF = e.target.value; render(); };
+  searchCard.querySelector('#s-cat').onchange = (e)=>{ renderLancamentos._catF = e.target.value; render(); };
+  wrap.appendChild(searchCard);
+
+  let filtered = [...state.transactions];
+  const q = renderLancamentos._search.trim().toLowerCase();
+  if(q) filtered = filtered.filter(t=> t.description.toLowerCase().includes(q));
+  if(renderLancamentos._cardF !== 'todos') filtered = filtered.filter(t=> t.cardId === renderLancamentos._cardF);
+  if(renderLancamentos._catF !== 'todos') filtered = filtered.filter(t=> t.categoryId === renderLancamentos._catF);
+
   const listCard = el(`<div class="card"></div>`);
   if(state.transactions.length===0){
     listCard.appendChild(el(`<div class="empty-state"><p>Nenhum lançamento ainda.</p></div>`));
+  } else if(filtered.length===0){
+    listCard.appendChild(el(`<div class="empty-state"><p>Nenhum lançamento encontrado com esses filtros.</p></div>`));
   } else {
     listCard.appendChild(el(`<div class="ledger-row head">
       <div>Data</div><div>Descrição</div><div>Cartão</div><div>Categoria</div><div style="text-align:right">Valor</div><div></div>
     </div>`));
-    const sorted = [...state.transactions].sort((a,b)=> b.date.localeCompare(a.date));
+    const sorted = filtered.sort((a,b)=> b.date.localeCompare(a.date));
     sorted.forEach(t=>{
       const card = getCard(t.cardId); const cat = getCategory(t.categoryId);
       const row = el(`<div class="ledger-row">
@@ -677,11 +783,18 @@ function renderLancamentos(){
         <div data-label="Cartão"><span class="tag">${card?card.name:'—'}</span></div>
         <div data-label="Categoria"><span class="tag">${cat?cat.name:'—'}</span></div>
         <div class="amount" data-label="Valor">${fmtBRL(t.value)}</div>
-        <div><button class="icon-btn" title="Excluir">✕</button></div>
+        <div style="display:flex;gap:4px;justify-content:flex-end;">
+          ${t.hasAttachment ? `<button class="icon-btn" title="Ver anexo" style="color:var(--gold);">📎</button>` : ''}
+          <button class="icon-btn" title="Excluir">✕</button>
+        </div>
       </div>`);
-      row.querySelector('.icon-btn').onclick = ()=>{
+      if(t.hasAttachment){
+        row.querySelector('[title="Ver anexo"]').onclick = ()=> openAttachment(t.id);
+      }
+      row.querySelector('[title="Excluir"]').onclick = ()=>{
         state.transactions = state.transactions.filter(x=>x.id!==t.id);
         saveState(); showToast('Lançamento removido.'); render();
+        if(t.hasAttachment) deleteAttachment(t.id);
       };
       listCard.appendChild(row);
     });
@@ -999,14 +1112,16 @@ function renderRelatorioMensal(){
   const sortedInsts = [...insts].sort((a,b)=> a.date.localeCompare(b.date));
   sortedInsts.forEach(i=>{
     const card = getCard(i.cardId); const cat = getCategory(i.categoryId);
-    listCard.appendChild(el(`<div class="ledger-row">
+    const row = el(`<div class="ledger-row">
       <div class="mono" data-label="Compra">${fmtDate(i.date)}</div>
       <div data-label="Descrição">${i.desc}${i.of>1 ? ` <span class="tag">${i.seq}/${i.of}</span>` : ''}</div>
       <div data-label="Cartão"><span class="tag">${card?card.name:'—'}</span></div>
       <div data-label="Categoria"><span class="tag">${cat?cat.name:'—'}</span></div>
       <div class="amount" data-label="Valor">${fmtBRL(i.value)}</div>
-      <div></div>
-    </div>`));
+      <div style="text-align:right;">${i.hasAttachment ? `<button class="icon-btn no-print" title="Ver anexo" style="color:var(--gold);">📎</button>` : ''}</div>
+    </div>`);
+    if(i.hasAttachment){ row.querySelector('[title="Ver anexo"]').onclick = ()=> openAttachment(i.txId); }
+    listCard.appendChild(row);
   });
   wrap.appendChild(listCard);
 
