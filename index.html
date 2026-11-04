@@ -399,6 +399,7 @@ db.enablePersistence({ synchronizeTabs: true }).catch(()=>{ /* multi-tab / unsup
 
 let currentUser = null;
 let unsubscribeSnapshot = null;
+let unsubscribePendentes = null;
 
 const authScreen = document.getElementById('auth-screen');
 const appRoot = document.getElementById('app');
@@ -417,6 +418,7 @@ document.getElementById('google-signin').addEventListener('click', ()=>{
 });
 document.getElementById('logout-btn').addEventListener('click', ()=>{
   if(unsubscribeSnapshot){ unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+  if(unsubscribePendentes){ unsubscribePendentes(); unsubscribePendentes = null; }
   auth.signOut();
 });
 auth.getRedirectResult().catch(err=>{
@@ -478,10 +480,59 @@ function attachSync(uid){
     loaded = true;
     applyingRemote = false;
     render();
+    importarPendentes();
   }, err=>{
     console.error('Erro de sincronização', err);
     showToast('Erro ao sincronizar com a nuvem.');
   });
+  unsubscribePendentes = docRef.collection('pendentes').onSnapshot(s=>{
+    pendentesDocs = s.docs;
+    importarPendentes();
+  }, err=> console.error('Erro na caixa de entrada da Vivian', err));
+}
+
+// ---------- Caixa de entrada da Vivian ----------
+// A Vivian (Telegram) não grava no state: deixa cada gasto em users/{uid}/pendentes/{id}.
+// O app, único que grava o state, puxa os pendentes para os lançamentos, salva e só
+// então apaga os pendentes. O id do pendente vira o id do lançamento, então um pendente
+// que já entrou nunca entra de novo (mesmo que o app feche antes de apagá-lo).
+let pendentesDocs = [];
+let importandoPendentes = false;
+async function importarPendentes(){
+  if(!loaded || !currentUser || importandoPendentes || !pendentesDocs.length) return;
+  importandoPendentes = true;
+  try{
+    const existentes = new Set(state.transactions.map(t=>t.id));
+    const novos = [], processados = [], invalidos = [];
+    for(const d of pendentesDocs){
+      const p = d.data();
+      if(existentes.has(d.id)){ processados.push(d.id); continue; }
+      const valido = getCard(p.cardId) && getCategory(p.categoryId)
+        && /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') && Number(p.value) > 0;
+      if(!valido){ invalidos.push(d.id); continue; }
+      novos.push({
+        id: d.id, date: p.date, description: String(p.description || '').slice(0, 120),
+        cardId: p.cardId, categoryId: p.categoryId, value: Math.round(Number(p.value) * 100) / 100,
+        installments: Math.max(1, parseInt(p.installments) || 1), hasAttachment: false,
+        event: p.event || null, split: !!p.split
+      });
+      processados.push(d.id);
+    }
+    if(novos.length){
+      state.transactions.push(...novos);
+      await db.collection('users').doc(currentUser.uid).set({ state, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+      render();
+      showToast(novos.length === 1 ? 'A Vivian lançou 1 gasto.' : `A Vivian lançou ${novos.length} gastos.`);
+    }
+    const ref = db.collection('users').doc(currentUser.uid).collection('pendentes');
+    await Promise.all(processados.map(id=> ref.doc(id).delete()));
+    if(invalidos.length) console.warn('Gastos da Vivian ignorados (cartão ou categoria inexistente):', invalidos);
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível trazer os gastos da Vivian.');
+  }finally{
+    importandoPendentes = false;
+  }
 }
 let saveTimer = null;
 function saveState(){
